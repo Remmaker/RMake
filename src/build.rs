@@ -3,6 +3,8 @@ use std::fs;
 use std::process::ExitStatus;
 use crate::config::*;
 use crate::cache::*;
+use std::env::consts::{DLL_PREFIX, DLL_SUFFIX, EXE_SUFFIX};
+
 
 #[derive(Default, Debug)]
 pub struct BuildConfig {
@@ -12,6 +14,7 @@ pub struct BuildConfig {
     include: Option<Vec<String>>,
     lflags: Option<Vec<String>>,
     lpaths: Option<Vec<String>>,
+    target_type: String,
     target: String
 }
 
@@ -45,7 +48,7 @@ pub fn parse_build(conf: &Config) -> Result<BuildConfig, ConfigError> {
     let mut build_conf: BuildConfig = BuildConfig::default();
     let hash_build = conf.section.get("build");
     let build = hash_build.unwrap();
-    
+
     if !build.contains_key("compiler") || !build.contains_key("src") {
         return Err(ConfigError::InvalidConfig { message: "Missing 'compiler' and/or 'src' key/value to execute build".into() });
     }
@@ -56,7 +59,7 @@ pub fn parse_build(conf: &Config) -> Result<BuildConfig, ConfigError> {
                 if v.split_once(" ").is_some() {
                     return Err(ConfigError::InvalidConfig { message: "Only one compiler is supported at time".into() })
                 }
-                build_conf.compiler = v.to_string(); 
+                build_conf.compiler = v.to_string();
             },
             "flags" => {
                 build_conf.flags.get_or_insert_with(Vec::new).extend(v.split_whitespace().map(|s| s.to_string()));
@@ -73,6 +76,9 @@ pub fn parse_build(conf: &Config) -> Result<BuildConfig, ConfigError> {
             "lpaths" => {
                 build_conf.lpaths.get_or_insert_with(Vec::new).extend(v.split_whitespace().map(|s| s.to_string()));
             },
+            "target_type" => {
+                build_conf.target_type = v.to_string().to_lowercase();
+            },
             "target" => {
                 if v.split_once(" ").is_some() {
                     return Err(ConfigError::InvalidConfig { message: "Only one target is supported at time".into() })
@@ -81,32 +87,52 @@ pub fn parse_build(conf: &Config) -> Result<BuildConfig, ConfigError> {
             },
             _ => {
                 eprintln!("Warning: Unknow keyword '{k}'");
-            }  
+            }
         }
     }
-    
+
     build_conf.src = parse_glob_src(build_conf.src);
 
-    let mut tmp:Vec<String> = Vec::new();
-    for s in build_conf.src {
-        tmp.push(s.replace("\\", "/"));
+    for s in &mut build_conf.src {
+        *s = s.replace("\\", "/");
     }
-    build_conf.src = tmp;
-    
+
     build_conf.flags.get_or_insert_with(Vec::new).push("-c".to_string());
     build_conf.flags.get_or_insert_with(Vec::new).push("-MMD".to_string());
     build_conf.flags.get_or_insert_with(Vec::new).push("-MP".to_string());
 
+    match build_conf.target_type.as_str() {
+        "shared" => {
+            let name = build_conf.target.clone();
+            let flags = build_conf.flags.get_or_insert_with(Vec::new);
+            let lflags = build_conf.lflags.get_or_insert_with(Vec::new);
+
+            if !cfg!(windows) {
+                flags.push("-fPIC".into());
+            }
+            lflags.push("-shared".into());
+            if cfg!(windows) {
+                lflags.push(format!("-Wl,--out-implib,lib{name}.dll.a"));
+            }
+
+            build_conf.target = format!("{DLL_PREFIX}{name}{DLL_SUFFIX}");
+        }
+        "executable" | _ => {
+            build_conf.target = format!("{}{EXE_SUFFIX}", build_conf.target);
+        }
+    }
+
+
     for s in build_conf.src.clone() {
         cache_build_obj_path(s)?;
     }
-    
+
     Ok(build_conf)
 }
 
 pub fn build_obj_file(conf: &BuildConfig) -> Result<CmdOutput, ConfigError> {
     let obj_files = cache_get_all_obj()?;
-    
+
     let mut cmd = std::process::Command::new(conf.compiler.clone());
     cmd.args(obj_files.iter());
     cmd.arg("-o");
@@ -123,7 +149,7 @@ pub fn build_obj_file(conf: &BuildConfig) -> Result<CmdOutput, ConfigError> {
     let mut cmdstr: String = conf.compiler.clone();
     for arg in args {
         if let Some(a) = arg.to_str() {
-            cmdstr += format!(" {}", a).as_str();      
+            cmdstr += format!(" {}", a).as_str();
         }
     }
     eprintln!("RMake: {}", cmdstr);
@@ -148,16 +174,16 @@ pub fn execute_build(conf: &BuildConfig) -> Result<CmdOutput, ConfigError> {
     for s in conf.src.clone() {
         let mut cmd = std::process::Command::new(conf.compiler.clone());
         cmd.args(conf.flags.clone().get_or_insert_with(Vec::new).iter()
-            .map(|s| 
+            .map(|s|
                 if s.starts_with("--") {
                     s.to_string()
                 } else {
                     format!("-{}", s.trim_start_matches('-'))
                 }))
-        
+
             .args(conf.include.clone().get_or_insert_with(Vec::new).iter()
                 .map(|s| format!("-I{s}")))
-            
+
             .arg(s.clone())
             .arg("-o")
             .arg(format!("{}{}.o", cache_get_obj_path(), s));
@@ -166,25 +192,24 @@ pub fn execute_build(conf: &BuildConfig) -> Result<CmdOutput, ConfigError> {
         let mut cmdstr: String = compiler.clone();
         for arg in args {
             if let Some(a) = arg.to_str() {
-                cmdstr += format!(" {}", a).as_str();      
+                cmdstr += format!(" {}", a).as_str();
             }
         }
 
         eprintln!("RMake: {}", cmdstr);
         let output = cmd.output()
             .map_err(|_| ConfigError::CommandFailed { cmd: cmdstr.clone(), message: "Unexpected".into() })?;
-        
+
         if let Some(code) = output.status.code() {
             if code != 0 {
-                return Err(ConfigError::CommandFailed { 
-                    cmd: cmdstr, 
-                    message: format!("stdout:{}\nstderr{}\nexit:{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr), code) 
+                return Err(ConfigError::CommandFailed {
+                    cmd: cmdstr,
+                    message: format!("stdout:{}\nstderr{}\nexit:{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr), code)
                 });
             }
         }
-        
+
     }
 
     build_obj_file(conf)
 }
-

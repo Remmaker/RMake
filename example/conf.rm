@@ -2,16 +2,17 @@
 //  <- Also a comment token
 ;   <- also also
 
-myvar=progtest.exe
+myvar=progtest
 rebuild=true
 args=test -debug
 
-build 
+build
 {
     compiler=g++
     flags=-std=c++17 -Wall -Werror -Wextra -ggdb
-    src=src/*.cpp
+    src=src/test.cpp
     include=src/include
+    target_type=shared
     target=${myvar}
 }
 

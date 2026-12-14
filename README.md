@@ -21,6 +21,7 @@ build
     include=src/include
     lpaths=My/lib/path/lib
     lflags=mylib opengl32
+    target_type=shared | executable
     target=${myvar}
 }
 

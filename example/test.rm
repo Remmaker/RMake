@@ -1,0 +1,26 @@
+#   <- Comment token, no multiline token, just use line by line commentary.
+//  <- Also a comment token
+;   <- also also
+
+myvar=progtest
+rebuild=true
+args=test -debug
+
+build
+{
+    compiler=g++
+    flags=-std=c++17 -Wall -Werror -Wextra -ggdb
+    src=src/main.cpp
+    include=src/include
+    lflags=-lprogtest
+    lpaths=.
+    target_type=executable
+    target=${myvar}
+}
+
+run
+{
+    target=${myvar}
+    rebuild=${rebuild}
+    args=${args}
+}

@@ -12,5 +12,6 @@ int main(int argc, char* argv[])
     printf("modified D\n");
     print_args(argc, argv);
     test_hello_rmake();
+    test();
     return 0;
 }
