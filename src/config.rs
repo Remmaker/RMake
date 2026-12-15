@@ -89,12 +89,12 @@ pub fn parse_value(conf: &Config, input: &str) -> Result<String, ConfigError> {
 
 pub fn parse(lines: Vec<&str>) -> Result<Config, ConfigError> {
     let mut config: Config = Config::default();
-    
+
     for (i, raw_str) in lines.iter().enumerate() {
         let line = raw_str.trim();
         let line_number = i+1;
-        
-        
+
+
         if is_comment_line_or_empty(&line) {
             continue;
         }
@@ -110,7 +110,7 @@ pub fn parse(lines: Vec<&str>) -> Result<Config, ConfigError> {
                 } else {
                     return Err(ConfigError::InvalidSyntax { line: line_number, message: "Unexpected token '{'".into() })
                 }
-                
+
             }
 
             config.current_section = Some(line[..line.len()-1].trim().to_string().to_lowercase());
@@ -150,7 +150,7 @@ pub fn parse(lines: Vec<&str>) -> Result<Config, ConfigError> {
 pub fn find_first_rm() -> Result<String, ConfigError> {
     let mut ret: String = String::new();
     let dir = std::fs::read_dir(".").map_err(|_| ConfigError::ReadError { message: "Failed to read current directory '.'".into() })?;
-    
+
     for (_, content) in dir.enumerate() {
         if let Ok(entry) = content {
             if entry.path().extension().is_some_and(|ext| ext.to_str() == Some("rm")) {
@@ -168,28 +168,27 @@ pub fn find_first_rm() -> Result<String, ConfigError> {
 }
 
 pub fn file_is_conf(file: &str) -> Result<bool, ConfigError> {
-    let dir = std::fs::read_dir(".").map_err(|_| ConfigError::ReadError { message: "Failed to read current directory '.'".into() })?;
-    let mut ret: bool = false;
     let mut file_search = file.to_string();
 
-    if !file_search.ends_with(".rm") {
-        file_search += ".rm";
-    } 
-    
-    for (_, content) in dir.enumerate() {
-        if let Ok(entry) = content {
-            if entry.path().is_file() && entry.file_name().to_string_lossy().eq(file_search.as_str())  {
-                ret = true;
-                break
+    loop {
+        let dir = std::fs::read_dir(".")
+            .map_err(|_| ConfigError::ReadError { message: "Failed to read current directory '.'".into() })?;
+
+        for entry in dir.flatten() {
+            if entry.path().is_file() && entry.file_name().to_string_lossy() == file_search {
+                return Ok(true);
             }
         }
-    }
 
-    if !ret {
-        return Err(ConfigError::FileNotFound { message: format!("Config file not found: {file}").into() })
-    }
+        if !file_search.ends_with(".rm") {
+            file_search.push_str(".rm");
+            continue;
+        }
 
-    Ok(true)
+        return Err(ConfigError::FileNotFound {
+            message: format!("Config file not found: {file}").into(),
+        });
+    }
 }
 
 pub fn check_for_config_requirement(conf: &Config) -> Result<(), ConfigError> {
@@ -198,4 +197,4 @@ pub fn check_for_config_requirement(conf: &Config) -> Result<(), ConfigError> {
     }
 
     Ok(())
-} 
+}
